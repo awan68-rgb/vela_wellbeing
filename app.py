@@ -656,10 +656,16 @@ def request_result():
 # Model
 # ----------------------------------------------------------------------------
 @st.cache_resource(show_spinner=False)
+def _load_pipeline(file_version):
+    """file_version is only the cache key: a changed model file means a fresh load (no stale model after a redeploy)."""
+    return joblib.load(MODEL_PATH)
+
+
 def load_pipeline():
     if not MODEL_PATH.is_file():
         raise FileNotFoundError(f"Model file '{MODEL_PATH.name}' is missing. Put it in the same folder as app.py.")
-    return joblib.load(MODEL_PATH)
+    info = MODEL_PATH.stat()
+    return _load_pipeline((info.st_mtime_ns, info.st_size))
 
 
 def run_prediction():

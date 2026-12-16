@@ -1,0 +1,7 @@
+streamlit[auth]>=1.42
+supabase>=2.0
+pandas
+joblib
+pillow
+scikit-learn==1.10.0
+imbalanced-learn

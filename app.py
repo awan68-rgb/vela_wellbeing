@@ -349,15 +349,14 @@ CLASS_EXPLAIN = {
 }
 
 
-def classes_html(mine):
+def classes_html(mine, bmi_based=False):
     rows = "".join(
         f'<div class="cx{" me" if c in mine else ""}"><div class="a"><b>{escape(CLASS_LABELS[c])}</b>'
         f'<span>{escape(CLASS_EXPLAIN[c][0])}</span></div><div class="b">{escape(CLASS_EXPLAIN[c][1])}</div>'
         + ('<div class="you">Your result</div>' if c in mine else "") + "</div>"
         for c in CLASS_ORDER)
     return ('<div class="classes"><div class="t">What do the 7 categories mean?</div>'
-            '<div class="d">The categories follow BMI, which compares weight to height. Your result comes from your habits, '
-            'not from your BMI, so the two can differ. The split of “Overweight” into I and II is used by the dataset behind '
+            '<div class="d">The categories follow BMI, which compares weight to height. ' + ("Your category above comes from your BMI. " if bmi_based else "Your result comes from your habits, not from your BMI, so the two can differ. ") + 'The split of “Overweight” into I and II is used by the dataset behind '
             'this model, not by the WHO.</div>' + rows +
             '<div class="d">A clinician can interpret BMI together with your health history. Adult BMI ranges do not apply to teens.</div></div>')
 
@@ -1493,7 +1492,7 @@ def page_result():
         html('<div class="scorebox"><div class="t">Habit-based scores</div>'
              '<div class="d">How closely your habits and age match each category, according to the model. These are not body fat, '
              f'health risk, or your chance of having obesity.</div>{rows}</div>')
-        html(classes_html(highlight))
+        html(classes_html(highlight, use_bmi))
     plan_section(group, age)
     signin_banner("This result will disappear when you close this page. Sign in with email to save it and the results from this session "
                   "to your account. With Google sign-in, sign in first and then take the assessment.")

@@ -697,6 +697,18 @@ def open_result(index):
         st.session_state["page"] = "Result"
 
 
+BMI_REP = {"underweight": "Insufficient_Weight", "normal": "Normal_Weight",
+           "overweight": "Overweight_Level_I", "obesity": "Obesity_Type_I"}
+
+
+def bmi_group(height_cm, weight_kg, age):
+    """Plan group from measured BMI. None when height/weight are missing or under 20 (adult cutoffs do not apply)."""
+    if not (height_cm and weight_kg) or age is None or age < 20:
+        return None
+    bmi = weight_kg / (height_cm / 100) ** 2
+    return "underweight" if bmi < 18.5 else "normal" if bmi < 25 else "overweight" if bmi < 30 else "obesity"
+
+
 def bmi_info(height_cm, weight_kg):
     bmi = weight_kg / (height_cm / 100) ** 2
     for limit, name in ((18.5, "underweight range"), (25, "healthy-weight range"), (30, "overweight range"),
@@ -940,6 +952,7 @@ p{color:var(--muted);}
 .week .t{font-size:1.1rem;font-weight:700;color:var(--ink);margin-bottom:.5rem;}
 .week .f{font-size:.95rem;font-weight:600;color:var(--ink);margin-bottom:.35rem;}
 .week .d{font-size:.93rem;line-height:1.5;color:var(--muted);}
+.banner.warn{background:#fbeceb;border:1px solid #e3b5b1;margin:.2rem 0 1.2rem;}
 .cx{padding:.8rem .9rem;border-radius:12px;margin:.35rem 0;border:1px solid transparent;}
 .cx .a{display:flex;justify-content:space-between;gap:.8rem;align-items:baseline;}
 .cx .a b{color:var(--ink);font-size:1rem;} .cx .a span{color:var(--muted);font-size:.85rem;white-space:nowrap;}
@@ -1377,12 +1390,24 @@ def page_result():
     group = plan_group(pred)
     who = r["person"]["name"]
     age = r["answers"]["Age"]
+    # Measured BMI is a better guide to body size than a habits-only estimate: if they disagree, follow BMI.
+    bmi_grp = bmi_group(r["person"].get("height"), r["person"].get("weight"), age)
+    mismatch = bmi_grp is not None and bmi_grp != group
+    if mismatch:
+        group = bmi_grp
     notice_box()
     html('<div class="eyebrow">YOUR RESULT</div><div class="h1">Your screening result</div>'
          f'<div class="sub">{"For " + escape(who) + " · " if who else ""}{escape(r["date"])}. This is an estimate, not a diagnosis.</div>')
     html(summary_html(r, label, r["scores"].get(pred, 0.0)))
+    if mismatch:
+        bmi_val, bmi_name = bmi_info(r["person"]["height"], r["person"]["weight"])
+        html('<div class="banner warn"><b>Your habits and your BMI do not agree</b>'
+             f'Your BMI is {bmi_val:.1f}, in the {escape(bmi_name)}, but your habits matched “{escape(label)}”. '
+             'The habit-based result is only a rough guess from lifestyle answers, and it cannot see your body size. '
+             'Your BMI comes from your measured height and weight, so the plan below follows your BMI range. '
+             'A healthcare professional can tell you what this means for you.</div>')
     left, right = st.columns([1.2, 1], gap="large")
-    intro, items = advice_for(pred)
+    intro, items = advice_for(BMI_REP[group] if mismatch else pred)
     with left:
         ranked = sorted(r["scores"].items(), key=lambda kv: kv[1], reverse=True)
         close = ""

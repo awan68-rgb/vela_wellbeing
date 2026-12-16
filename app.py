@@ -349,11 +349,11 @@ CLASS_EXPLAIN = {
 }
 
 
-def classes_html(pred):
+def classes_html(mine):
     rows = "".join(
-        f'<div class="cx{" me" if c == pred else ""}"><div class="a"><b>{escape(CLASS_LABELS[c])}</b>'
+        f'<div class="cx{" me" if c in mine else ""}"><div class="a"><b>{escape(CLASS_LABELS[c])}</b>'
         f'<span>{escape(CLASS_EXPLAIN[c][0])}</span></div><div class="b">{escape(CLASS_EXPLAIN[c][1])}</div>'
-        + ('<div class="you">Your result</div>' if c == pred else "") + "</div>"
+        + ('<div class="you">Your result</div>' if c in mine else "") + "</div>"
         for c in CLASS_ORDER)
     return ('<div class="classes"><div class="t">What do the 7 categories mean?</div>'
             '<div class="d">The categories follow BMI, which compares weight to height. Your result comes from your habits, '
@@ -713,6 +713,32 @@ def bmi_group(height_cm, weight_kg, age):
         return None
     bmi = weight_kg / (height_cm / 100) ** 2
     return "underweight" if bmi < 18.5 else "normal" if bmi < 25 else "overweight" if bmi < 30 else "obesity"
+
+
+def bmi_class_key(height_cm, weight_kg, age):
+    """Category from measured BMI (adults only). None when height/weight are missing or under 20."""
+    if not (height_cm and weight_kg) or age is None or age < 20:
+        return None
+    bmi = weight_kg / (height_cm / 100) ** 2
+    return ("Insufficient_Weight" if bmi < 18.5 else "Normal_Weight" if bmi < 25 else
+            "Overweight_Level_I" if bmi < 27.5 else "Overweight_Level_II" if bmi < 30 else
+            "Obesity_Type_I" if bmi < 35 else "Obesity_Type_II" if bmi < 40 else "Obesity_Type_III")
+
+
+def bmi_label(key):
+    return "Overweight" if key.startswith("Overweight") else CLASS_LABELS[key]
+
+
+def bmi_plain(key):
+    if key.startswith("Overweight"):
+        return "Above the healthy range. Small, steady changes in food and movement can make a real difference."
+    return CLASS_EXPLAIN[key][1]
+
+
+def result_label(r):
+    """Headline category for a saved result: BMI-based when height and weight were given, else habit-based."""
+    key = bmi_class_key(r["person"].get("height"), r["person"].get("weight"), r["answers"]["Age"])
+    return bmi_label(key) if key else CLASS_LABELS[r["prediction"]]
 
 
 def bmi_info(height_cm, weight_kg):
@@ -1097,7 +1123,7 @@ def page_home():
         html(f'<div class="cardbox"><div class="eyebrow">ACTIVE PROFILE</div><div class="big">{name}</div><div class="meta">{meta}</div></div>')
     with c2:
         if history:
-            html(f'<div class="cardbox"><div class="eyebrow">LATEST RESULT</div><div class="big">{escape(CLASS_LABELS[history[0]["prediction"]])}</div>'
+            html(f'<div class="cardbox"><div class="eyebrow">LATEST RESULT</div><div class="big">{escape(result_label(history[0]))}</div>'
                  f'<div class="meta">{escape(history[0]["date"])}</div></div>')
         else:
             html('<div class="cardbox"><div class="eyebrow">LATEST RESULT</div><div class="big">No result yet</div>'
@@ -1109,7 +1135,7 @@ def page_home():
             a, b, c = st.columns([5, 1.1, 1.1], vertical_alignment="center")
             who = escape(r["person"]["name"]) if r["person"]["name"] else "Guest"
             with a:
-                html(f'<div class="hist"><div class="d">{escape(r["date"])}</div><div class="t">{escape(CLASS_LABELS[r["prediction"]])}</div><div class="m">{who}</div></div>')
+                html(f'<div class="hist"><div class="d">{escape(r["date"])}</div><div class="t">{escape(result_label(r))}</div><div class="m">{who}</div></div>')
             with b:
                 st.button("Open", type="primary", key=f"h_open_{i}", on_click=open_result, args=(i,), width="stretch")
             with c:
@@ -1138,7 +1164,7 @@ def dialog_delete_one(index):
     if index >= len(history):
         st.rerun()
     r = history[index]
-    st.write(f"{r['date']} · {CLASS_LABELS[r['prediction']]}")
+    st.write(f"{r['date']} · {result_label(r)}")
     st.caption("This removes the result from your account. It cannot be undone." if signed_in()
                else "This removes the result from this page. It cannot be undone.")
     a, b = st.columns(2)
@@ -1320,7 +1346,7 @@ def page_loading():
     st.rerun()
 
 
-def summary_html(r, label, top_score):
+def summary_html(r, label, top_score, main_label=None):
     """Card with who the result is for, body measurements and BMI reference."""
     p = r["person"]
     age = r["answers"]["Age"]
@@ -1340,7 +1366,10 @@ def summary_html(r, label, top_score):
             tiles.append(("Healthy weight range", f"{lo:.0f}–{hi:.0f} kg", "BMI 18.5 to 24.9 at your height", False))
     else:
         tiles.append(("BMI", "Not available", "Add height and weight to see it", False))
-    tiles.append(("Category", escape(label), f"Match {top_score:.0%}", True))
+    if main_label:
+        tiles.append(("Category", escape(main_label), "Based on your BMI", True))
+    else:
+        tiles.append(("Category", escape(label), f"From your habits · match {top_score:.0%}", True))
     return '<div class="sumgrid">' + "".join(
         f'<div class="{"hi" if hi_ else ""}"><div class="l">{l}</div><div class="v">{v}</div>'
         + (f'<div class="m">{m}</div>' if m else "") + "</div>"
@@ -1396,33 +1425,51 @@ def page_result():
     group = plan_group(pred)
     who = r["person"]["name"]
     age = r["answers"]["Age"]
-    # Measured BMI is a better guide to body size than a habits-only estimate: if they disagree, follow BMI.
+    # Measured BMI is a better guide to body size than a habits-only estimate: when available, BMI is the headline category.
+    bmi_key = bmi_class_key(r["person"].get("height"), r["person"].get("weight"), age)
     bmi_grp = bmi_group(r["person"].get("height"), r["person"].get("weight"), age)
-    mismatch = bmi_grp is not None and bmi_grp != group
-    if mismatch:
+    use_bmi = bmi_key is not None
+    mismatch = use_bmi and bmi_grp != group
+    if use_bmi:
         group = bmi_grp
+    main_label = bmi_label(bmi_key) if use_bmi else label
+    highlight = ({k for k in CLASS_ORDER if k.startswith("Overweight")} if use_bmi and bmi_key.startswith("Overweight")
+                 else {bmi_key} if use_bmi else {pred})
     notice_box()
     html('<div class="eyebrow">YOUR RESULT</div><div class="h1">Your screening result</div>'
          f'<div class="sub">{"For " + escape(who) + " · " if who else ""}{escape(r["date"])}. This is an estimate, not a diagnosis.</div>')
-    html(summary_html(r, label, r["scores"].get(pred, 0.0)))
+    html(summary_html(r, label, r["scores"].get(pred, 0.0), main_label if use_bmi else None))
     if mismatch:
         bmi_val, bmi_name = bmi_info(r["person"]["height"], r["person"]["weight"])
         html('<div class="banner warn"><b>Your habits and your BMI do not agree</b>'
-             f'Your BMI is {bmi_val:.1f}, in the {escape(bmi_name)}, but your habits matched “{escape(label)}”. '
-             'The habit-based result is only a rough guess from lifestyle answers, and it cannot see your body size. '
-             'Your BMI comes from your measured height and weight, so the plan below follows your BMI range. '
+             f'Your category follows your BMI of {bmi_val:.1f} ({escape(bmi_name)}), because it comes from your measured height and weight. '
+             f'Your habits matched “{escape(label)}”, but that estimate only uses lifestyle answers and age and cannot see your body size, '
+             'so treat it as a rough guide. The plan below follows your BMI range. '
              'A healthcare professional can tell you what this means for you.</div>')
     left, right = st.columns([1.2, 1], gap="large")
-    intro, items = advice_for(BMI_REP[group] if mismatch else pred)
+    intro, items = advice_for(BMI_REP[group] if use_bmi else pred)
     with left:
         ranked = sorted(r["scores"].items(), key=lambda kv: kv[1], reverse=True)
         close = ""
         if len(ranked) > 1 and ranked[0][1] - ranked[1][1] < 0.05:
             close = (f' Your answers were almost as close to “{escape(CLASS_LABELS[ranked[1][0]])}” '
                      f'({ranked[1][1]:.0%} vs {ranked[0][1]:.0%}), so treat this as a rough guide.')
-        html(f'<div class="hl"><div class="eyebrow">YOUR CATEGORY</div><div class="name">{escape(label)}</div>'
-             f'<p>“{escape(label)}” is the category your habits matched best. <b>In plain words:</b> {escape(CLASS_EXPLAIN[pred][1])} '
-             f'It does not tell you how healthy you are and is not a diagnosis.{close}</p></div>')
+        if use_bmi:
+            bmi_val = r["person"]["weight"] / (r["person"]["height"] / 100) ** 2
+            html(f'<div class="hl"><div class="eyebrow">YOUR CATEGORY · FROM YOUR BMI</div><div class="name">{escape(main_label)}</div>'
+                 f'<p>Your BMI is {bmi_val:.1f}, calculated from your height and weight. <b>In plain words:</b> {escape(bmi_plain(bmi_key))} '
+                 'It does not tell you how healthy you are and is not a diagnosis.</p></div>')
+            html('<div style="height:.8rem"></div>')
+            html(f'<div class="cardbox"><div class="eyebrow">HABIT-BASED ESTIMATE</div><div class="big">{escape(label)} · {r["scores"].get(pred, 0.0):.0%}</div>'
+                 '<div class="meta">The model compares your habits and age with a survey dataset. It cannot see your body size, so it can differ '
+                 f'from your BMI. It is a rough guide only.{close}</div></div>')
+        else:
+            note = ("Adult BMI ranges do not apply under 20, so only the habit-based estimate is shown." if age < 20
+                    else "Add your height and weight in a new assessment to see a BMI-based category.")
+            html(f'<div class="hl"><div class="eyebrow">YOUR CATEGORY · FROM YOUR HABITS</div><div class="name">{escape(label)}</div>'
+                 f'<p>“{escape(label)}” is the category your habits matched best. <b>In plain words:</b> {escape(CLASS_EXPLAIN[pred][1])} '
+                 f'It does not tell you how healthy you are and is not a diagnosis.{close}</p></div>')
+            html(f'<div class="note">{escape(note)}</div>')
         keep, improve = habit_insights(r["answers"], group)
         if keep or improve:
             html('<div class="h2" style="margin-top:1.6rem">What your answers show</div>'
@@ -1443,10 +1490,10 @@ def page_result():
             s = max(0.0, min(1.0, r["scores"].get(c, 0.0)))
             rows += (f'<div class="sc{" top" if c == pred else ""}"><span>{CLASS_LABELS[c]}</span>'
                      f'<div class="bar"><i style="width:{s * 100:.1f}%"></i></div><b>{s:.0%}</b></div>')
-        html('<div class="scorebox"><div class="t">Category scores</div>'
-             '<div class="d">How closely your answers match each category, according to the model. These are not body fat, '
+        html('<div class="scorebox"><div class="t">Habit-based scores</div>'
+             '<div class="d">How closely your habits and age match each category, according to the model. These are not body fat, '
              f'health risk, or your chance of having obesity.</div>{rows}</div>')
-        html(classes_html(pred))
+        html(classes_html(highlight))
     plan_section(group, age)
     signin_banner("This result will disappear when you close this page. Sign in with email to save it and the results from this session "
                   "to your account. With Google sign-in, sign in first and then take the assessment.")
@@ -1549,7 +1596,7 @@ def page_profile():
                     st.success("Saved for this session.")
         latest = ss["history"][0] if ss["history"] else None
         if latest:
-            banner(f"Latest estimated category: {CLASS_LABELS[latest['prediction']]}. An estimate from your answers, not a diagnosis "
+            banner(f"Latest estimated category: {result_label(latest)}. An estimate from your answers, not a diagnosis "
                    "or a complete measure of health.", title=f"Wellbeing snapshot · {latest['date']}")
         html('<div style="height:.8rem"></div>')
         m1, m2 = st.columns([4, 1.2], vertical_alignment="center")

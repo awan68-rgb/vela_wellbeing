@@ -5,6 +5,8 @@ Needs [supabase] url, anon_key, service_key in .streamlit/secrets.toml.
 The service key stays on the server (Streamlit never sends it to the browser).
 Every query below filters by the signed-in user's email.
 """
+from datetime import datetime, timezone
+
 import streamlit as st
 
 
@@ -92,7 +94,7 @@ def load_user(email):
 def save_profile(email, p):
     _db().table("profiles").upsert({"email": email, "name": p.get("name") or "", "age": p.get("age"),
                                     "city": p.get("city") or "", "height": p.get("height"),
-                                    "weight": p.get("weight"), "updated_at": "now()"}).execute()
+                                    "weight": p.get("weight"), "updated_at": datetime.now(timezone.utc).isoformat()}).execute()
 
 
 def save_result(email, r):

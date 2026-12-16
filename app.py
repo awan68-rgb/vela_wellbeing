@@ -7,6 +7,7 @@ Nothing is stored on a server: answers live only in the browser session.
 
 import base64
 import io
+import logging
 import time
 from datetime import datetime
 from html import escape
@@ -507,6 +508,7 @@ def attach_account(email, via):
             db.save_profile(email, guest_profile)
             profile = guest_profile
     except Exception:
+        logging.exception("attach_account failed")
         profile, history = None, guest
         ss["notice"] = "You are signed in, but we could not reach the database. Your saved results may not be shown."
     ss["profile"] = {"name": "", "age": None, "city": "", "height": None, "weight": None, **(profile or guest_profile)}
@@ -680,6 +682,7 @@ def run_prediction():
         try:
             result["id"] = db.save_result(ss["user"]["email"], result)
         except Exception:
+            logging.exception("save_result failed")
             ss["notice"] = "Your result is shown below, but we could not save it to your account. Please try again later."
     ss["current"] = result
     ss["history"].insert(0, result)
@@ -1509,6 +1512,7 @@ def page_profile():
                         db.save_profile(user_email(), ss["profile"])
                         st.success("Saved to your account.")
                     except Exception:
+                        logging.exception("save_profile failed")
                         st.error("Saved for this session, but we could not save it to your account. Please try again.")
                 else:
                     st.success("Saved for this session.")
